@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/boost-x-daily-20261204-0800/levikasep12/boost-x-daily-20261204-0800/rank.svg)](https://make.fun/bounty/boost-x-daily-20261204-0800/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=boost-x-daily-20261204-0800)
 [![reward](https://make.fun/badge/boost-x-daily-20261204-0800/levikasep12/boost-x-daily-20261204-0800/reward.svg)](https://make.fun/bounty/boost-x-daily-20261204-0800?utm_source=github&utm_medium=readme&utm_campaign=boost-x-daily-20261204-0800)
 
-Four public X quote posts boosting make.fun's newest posts, listed in POSTS.json and checked by a small Node program that validates each address and writes a stable summary.
+This repository names the X posts entered for the bounty. A short Node program checks every address in POSTS.json — one account, no repeats, four at most — and records the result for grading.
 
 ## Run it
 

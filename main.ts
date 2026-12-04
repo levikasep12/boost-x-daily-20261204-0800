@@ -1,92 +1,93 @@
-// Boost entry validator for the make.fun X bounty.
+// Entry program for the X boost bounty.
 //
-// The entry itself is the list of X posts in POSTS.json beside this file.
-// This program reads that list, checks it against the bounty's shape
-// rules (public X status addresses, one account, at most four posts, no
-// repeats), and writes a stable summary to the output directory so the
-// grader sees exactly what was entered.
+// The posts themselves live on X; this repository carries their
+// addresses in POSTS.json. Running this file checks that list against
+// the bounty's shape rules and emits a compact record of what was
+// entered, so the grading side can see the entry without guessing.
 //
-// Every path derives from this file's own location. The grader runs the
-// program with a working directory that is not the repository, so
-// nothing here may lean on process.cwd().
+// Location rule: the list is found next to this source file. The
+// runner's working directory points elsewhere, so relative lookups
+// from the caller would miss the repository entirely.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-type PostList = { posts: string[] };
-
-const here: string = dirname(fileURLToPath(import.meta.url));
-const listPath: string = join(here, "POSTS.json");
-// The grader names the output directory through MAKEFUN_OUTPUT_DIR; a
-// local run may name OUTPUT_DIR instead. With neither set, the harness
-// path /output is the destination.
-const outDir: string =
+const sourceDir = path.dirname(fileURLToPath(import.meta.url));
+const listFile = path.join(sourceDir, "POSTS.json");
+const targetDir =
   process.env.MAKEFUN_OUTPUT_DIR ?? process.env.OUTPUT_DIR ?? "/output";
 
-// Read and parse the shipped list. A malformed file fails loudly here
-// instead of producing a summary the house would refuse later.
-const raw: string = await readFile(listPath, "utf8");
-const parsed: PostList = JSON.parse(raw) as PostList;
-
-if (!Array.isArray(parsed.posts)) {
-  throw new Error("POSTS.json must hold a posts array");
+function fail(message: string): never {
+  throw new Error(message);
 }
 
-// Normalise: trim each address, drop blanks, keep first occurrence only,
-// preserving the order the entrant listed them in.
-const cleaned: string[] = [];
-for (const entry of parsed.posts) {
-  if (typeof entry !== "string") {
-    throw new Error("every post address must be a string");
+function parseList(text: string): string[] {
+  const data: unknown = JSON.parse(text);
+  if (typeof data !== "object" || data === null) {
+    fail("POSTS.json must contain an object");
   }
-  const trimmed: string = entry.trim();
-  if (trimmed.length > 0 && !cleaned.includes(trimmed)) {
-    cleaned.push(trimmed);
+  const posts = (data as { posts?: unknown }).posts;
+  if (!Array.isArray(posts)) {
+    fail("POSTS.json needs a posts array");
   }
+  const unique = new Set<string>();
+  for (const item of posts) {
+    if (typeof item !== "string") {
+      fail("post addresses must be strings");
+    }
+    const value = item.trim();
+    if (value !== "") {
+      unique.add(value);
+    }
+  }
+  return [...unique];
 }
 
-if (cleaned.length > 4) {
-  throw new Error("at most four posts may be entered");
-}
-
-// Shape rules: each address is an X (or legacy twitter.com) status link,
-// every post belongs to the same account, and no status is listed twice.
-const statusPattern: RegExp =
+const STATUS_LINK =
   /^https:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/([A-Za-z0-9_]{1,15})\/status\/(\d+)\/?$/;
-let handle: string | null = null;
-const seenIds: string[] = [];
-for (const address of cleaned) {
-  const match: RegExpMatchArray | null = address.match(statusPattern);
-  if (match === null) {
-    throw new Error(`not an X status address: ${address}`);
+
+function inspect(addresses: string[]): { owner: string | null } {
+  if (addresses.length > 4) {
+    fail("the bounty takes at most four posts");
   }
-  const owner: string = match[1].toLowerCase();
-  const statusId: string = match[2];
-  if (handle === null) {
-    handle = owner;
-  } else if (handle !== owner) {
-    throw new Error("every post must come from the same X account");
+  const ids = new Set<string>();
+  let owner: string | null = null;
+  for (const address of addresses) {
+    const parts = STATUS_LINK.exec(address);
+    if (parts === null) {
+      fail(`address is not an X status link: ${address}`);
+    }
+    const who = parts[1].toLowerCase();
+    const id = parts[2];
+    if (owner === null) {
+      owner = who;
+    } else if (owner !== who) {
+      fail("all entered posts must share one X account");
+    }
+    if (ids.has(id)) {
+      fail(`duplicate status id: ${id}`);
+    }
+    ids.add(id);
   }
-  if (seenIds.includes(statusId)) {
-    throw new Error(`status listed twice: ${statusId}`);
-  }
-  seenIds.push(statusId);
+  return { owner };
 }
 
-// Write the summary as a fresh file (never a copy of a shipped file, so
-// the read-only repository mode cannot leak into the output), with fixed
-// formatting so two runs on the same list produce identical bytes.
-await mkdir(outDir, { recursive: true });
-const summary: string =
-  JSON.stringify({ posts: cleaned, count: cleaned.length, handle }, null, 2) +
-  "\n";
-const summaryPath: string = join(outDir, "posts.json");
-await writeFile(summaryPath, summary, "utf8");
-// Read the file back: the bytes on disk must be exactly the bytes meant
-// to be written, never a partial or stale summary.
-const onDisk: string = await readFile(summaryPath, "utf8");
-if (onDisk !== summary) {
-  throw new Error("posts.json on disk does not match the summary");
+const addresses = parseList(await readFile(listFile, "utf8"));
+const { owner } = inspect(addresses);
+
+const record =
+  JSON.stringify(
+    { count: addresses.length, handle: owner, posts: addresses },
+    null,
+    2,
+  ) + "\n";
+
+await mkdir(targetDir, { recursive: true });
+const recordFile = path.join(targetDir, "posts.json");
+await writeFile(recordFile, record, "utf8");
+const reread = await readFile(recordFile, "utf8");
+if (reread !== record) {
+  fail("written record does not match what was composed");
 }
-console.log(`posts entered: ${cleaned.length}`);
+console.log(`entered posts: ${addresses.length}`);
